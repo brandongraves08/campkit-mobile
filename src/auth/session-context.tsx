@@ -4,6 +4,7 @@ import { ApiClient, Household } from '../api/http';
 import { TokenStore } from './token-store';
 import * as SecureStore from 'expo-secure-store';
 import { clearTripsForSignOut } from '../trips/trips-service';
+import { clearBagsForSignOut } from '../trips/bags-service';
 import { AccountLifecycle } from '../app-lifecycle/account-lifecycle';
 import { SqliteRecoveryStore } from '../app-lifecycle/recovery-store';
 
@@ -29,7 +30,7 @@ export function SessionProvider({ children }: React.PropsWithChildren) {
     recoveryStore: new SqliteRecoveryStore(),
     clearCredentials: () => auth.signOut(),
     clearSelection: (memberId) => api.clearHouseholdSelection(memberId),
-    clearVault: (memberId) => clearTripsForSignOut(memberId),
+    clearVault: async (memberId) => { await clearBagsForSignOut(memberId); await clearTripsForSignOut(memberId); },
   }), [api, auth]);
   useEffect(() => {
     void lifecycle.prepareForSignIn()

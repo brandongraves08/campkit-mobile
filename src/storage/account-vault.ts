@@ -1,10 +1,12 @@
 import { clearAccountDatabase, openAccountDatabase, CampKitDatabase } from './database';
 import { OperationsRepository } from './operations-repository';
 import { TripsRepository } from './trips-repository';
+import { BagsRepository } from './bags-repository';
 
 export interface AccountWorkspace {
   database: CampKitDatabase;
   trips: TripsRepository;
+  bags: BagsRepository;
   operations: OperationsRepository;
 }
 
@@ -26,6 +28,7 @@ export class AccountVault {
     const workspace: AccountWorkspace = {
       database,
       trips: new TripsRepository(database),
+      bags: new BagsRepository(database),
       operations: new OperationsRepository(database),
     };
     this.workspaces.set(memberId, workspace);

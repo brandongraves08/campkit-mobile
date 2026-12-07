@@ -15,8 +15,13 @@ type Trips = {
   setPacked(tripId: string, entryId: string, packed: boolean): Promise<void>;
   updatePacking(tripId: string, entryId: string, packed: boolean, version: number): Promise<void>;
 };
+type Bags = {
+  getSnapshot(bagId: string): Promise<{ entries: { id: string; packed: boolean; version: number }[] } | null>;
+  setPacked(bagId: string, entryId: string, packed: boolean): Promise<void>;
+  updateEntry(bagId: string, entryId: string, packed: boolean, version: number): Promise<void>;
+};
 type Transport = (operation: PendingOperation) => Promise<{ entryId: string; packed: boolean; version: number; clientOperationId: string }>;
-type Options = { memberId: string; householdId: string; operations: Operations; trips: Trips; transport: Transport; id?: () => string; now?: () => Date; sleep?: (milliseconds: number) => Promise<void>; maxAttempts?: number };
+type Options = { memberId: string; householdId: string; operations: Operations; trips: Trips; bags?: Bags; transport: Transport; transportBag?: Transport; id?: () => string; now?: () => Date; sleep?: (milliseconds: number) => Promise<void>; maxAttempts?: number };
 export type SyncSummary = { synced: number; conflicts: number; needsAttention: number; paused: boolean };
 const RETRYABLE = new Set(['network_error', 'timeout', 'server_unavailable', 'operation_in_progress']);
 const AUTH = new Set(['unauthorized', 'membership_revoked']);
@@ -49,6 +54,15 @@ export class SyncEngine {
     await this.options.trips.setPacked(tripId, entryId, packed);
     return op;
   }
+  async setBagPackedState(bagId: string, entryId: string, packed: boolean): Promise<PendingOperation> {
+    if (typeof packed !== 'boolean' || !this.options.bags) throw new Error('Bag packed-state sync is unavailable');
+    const snapshot = await this.options.bags.getSnapshot(bagId);
+    const row = snapshot?.entries.find((item) => item.id === entryId);
+    if (!row) throw new Error('Bag entry is not available in a downloaded snapshot');
+    const op = await this.options.operations.enqueue({ id: this.makeId(), resourceType: 'bag', memberId: this.options.memberId, householdId: this.options.householdId, tripId: bagId, entryId, packed, baseVersion: row.version, status: 'pending', createdAt: this.now().toISOString(), errorCode: null });
+    await this.options.bags.setPacked(bagId, entryId, packed);
+    return op;
+  }
   async syncPendingOperations(): Promise<SyncSummary> {
     const summary: SyncSummary = { synced: 0, conflicts: 0, needsAttention: 0, paused: false };
     const pending = await this.options.operations.list('pending');
@@ -58,9 +72,12 @@ export class SyncEngine {
       let done = false;
       for (let attempt = 0; attempt < this.maxAttempts && !done; attempt++) {
         try {
-          const ack = await this.options.transport(op);
-          if (ack.clientOperationId !== op.id || ack.entryId !== op.entryId || ack.packed !== op.packed || !Number.isInteger(ack.version) || ack.version < 1) throw new Error('Invalid packing acknowledgement');
-          await this.options.trips.updatePacking(op.tripId, op.entryId, op.packed, ack.version);
+          const isBag = op.resourceType === 'bag';
+          if (isBag && !this.options.transportBag) throw new Error('Bag sync transport is unavailable');
+          const ack = await (isBag ? this.options.transportBag!(op) : this.options.transport(op));
+          if (ack.clientOperationId !== op.id || ack.entryId !== op.entryId || ack.packed !== op.packed || !Number.isSafeInteger(ack.version) || ack.version < 1) throw new Error('Invalid packing acknowledgement');
+          if (isBag) await this.options.bags!.updateEntry(op.tripId, op.entryId, op.packed, ack.version);
+          else await this.options.trips.updatePacking(op.tripId, op.entryId, op.packed, ack.version);
           await this.options.operations.remove(op.id);
           summary.synced++;
           done = true;
@@ -70,7 +87,10 @@ export class SyncEngine {
           if (code === CONFLICT) {
             const errorObject = error as { details?: unknown; packed?: unknown; version?: unknown };
             const details = errorObject.details && typeof errorObject.details === 'object' ? errorObject.details as { packed?: unknown; version?: unknown } : errorObject;
-            if (typeof details.packed === 'boolean' && Number.isInteger(details.version) && (details.version as number) >= 1) await this.options.trips.updatePacking(op.tripId, op.entryId, details.packed, details.version as number);
+            if (typeof details.packed === 'boolean' && Number.isSafeInteger(details.version) && (details.version as number) >= 1) {
+              if (op.resourceType === 'bag') await this.options.bags!.updateEntry(op.tripId, op.entryId, details.packed, details.version as number);
+              else await this.options.trips.updatePacking(op.tripId, op.entryId, details.packed, details.version as number);
+            }
             await this.options.operations.updateStatus(op.id, 'conflict', code); summary.conflicts++; done = true;
           }
           else if (code && ATTENTION.has(code)) { await this.options.operations.updateStatus(op.id, 'needs_attention', code); summary.needsAttention++; done = true; }

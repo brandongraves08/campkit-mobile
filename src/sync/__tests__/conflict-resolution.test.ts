@@ -3,7 +3,7 @@ import { SyncEngine } from '../sync-engine';
 import { PendingOperation } from '../../storage/operations-repository';
 
 const conflict: PendingOperation = {
-  id: '55555555-5555-4555-8555-555555555555', memberId: 'member-a', householdId: '11111111-1111-4111-8111-111111111111',
+  id: '55555555-5555-4555-8555-555555555555', resourceType: 'trip', memberId: 'member-a', householdId: '11111111-1111-4111-8111-111111111111',
   tripId: '33333333-3333-4333-8333-333333333333', entryId: '12', packed: true, baseVersion: 3,
   status: 'conflict', createdAt: '2026-01-01T00:00:00.000Z', errorCode: 'version_conflict',
 };

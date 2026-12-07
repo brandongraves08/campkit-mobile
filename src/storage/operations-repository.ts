@@ -6,6 +6,7 @@ export const OPERATION_ERROR_CODES = ['invalid_request', 'unauthorized', 'not_fo
 export type OperationErrorCode = (typeof OPERATION_ERROR_CODES)[number];
 
 export interface NewOperation {
+  resourceType?: 'trip' | 'bag';
   id: string;
   tripId: string;
   entryId: string;
@@ -14,6 +15,7 @@ export interface NewOperation {
 }
 
 export interface PendingOperation extends NewOperation {
+  resourceType: 'trip' | 'bag';
   memberId: string;
   householdId: string;
   status: OperationStatus;
@@ -32,7 +34,10 @@ interface OperationRow {
   status: string;
   created_at: string;
   error_code: string | null;
+  resource_type: string;
 }
+
+function assertResourceType(value: unknown): 'trip' | 'bag' { if(value===undefined||value==='trip')return'trip';if(value==='bag')return'bag';throw new Error('Invalid operation resource type'); }
 
 function assertStatus(value: unknown): OperationStatus {
   if (!OPERATION_STATUSES.includes(value as OperationStatus)) {
@@ -62,7 +67,9 @@ function assertErrorCode(value: unknown): OperationErrorCode | null {
 }
 
 function toOperation(row: OperationRow): PendingOperation {
+  if (row.resource_type !== 'trip' && row.resource_type !== 'bag') throw new Error('Invalid resource type for operation');
   return {
+    resourceType: row.resource_type,
     id: row.id,
     memberId: row.member_id,
     householdId: row.household_id,
@@ -76,13 +83,14 @@ function toOperation(row: OperationRow): PendingOperation {
   };
 }
 
-const OPERATION_COLUMNS = 'id, member_id, household_id, trip_id, entry_id, packed, base_version, status, created_at, error_code';
+const OPERATION_COLUMNS = 'id, member_id, household_id, trip_id, entry_id, packed, base_version, status, created_at, error_code, resource_type';
 
 /** Durable desired-state queue for one member + household scope. */
 export class OperationsRepository {
   constructor(private readonly database: CampKitDatabase) {}
 
   async enqueue(operation: NewOperation): Promise<PendingOperation> {
+    const resourceType=assertResourceType(operation.resourceType);
     assertUuid(operation.id, 'operation');
     assertUuid(operation.tripId, 'trip');
     assertPackingEntryId(operation.entryId);
@@ -92,13 +100,14 @@ export class OperationsRepository {
     const createdAt = new Date().toISOString();
 
     await this.database.run(
-      `INSERT INTO operations (id, member_id, household_id, trip_id, entry_id, packed, base_version, status, created_at, error_code)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, NULL)`,
-      [operation.id, memberId, householdId, operation.tripId, operation.entryId, packed ? 1 : 0, baseVersion, createdAt],
+      `INSERT INTO operations (id, member_id, household_id, trip_id, entry_id, packed, base_version, status, created_at, error_code, resource_type)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, NULL, ?)`,
+      [operation.id, memberId, householdId, operation.tripId, operation.entryId, packed ? 1 : 0, baseVersion, createdAt, operation.resourceType ?? 'trip'],
     );
 
     return {
       id: operation.id,
+      resourceType: operation.resourceType ?? 'trip',
       memberId,
       householdId,
       tripId: operation.tripId,

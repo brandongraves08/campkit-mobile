@@ -231,6 +231,10 @@ export async function clearAccountDatabase(memberId: string): Promise<void> {
       await native.withExclusiveTransactionAsync(async (transaction) => {
         await transaction.execAsync(encryptionPragma);
         await transaction.execAsync('DELETE FROM packing_entries');
+        const bagTables = await transaction.getAllAsync<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('bag_entries','bags')");
+        const existingBagTables = new Set(bagTables.map((table) => table.name));
+        if (existingBagTables.has('bag_entries')) await transaction.execAsync('DELETE FROM bag_entries');
+        if (existingBagTables.has('bags')) await transaction.execAsync('DELETE FROM bags');
         await transaction.execAsync('DELETE FROM operations');
         await transaction.execAsync('DELETE FROM trips');
       });

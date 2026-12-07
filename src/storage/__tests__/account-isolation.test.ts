@@ -230,6 +230,7 @@ describe('pending operations', () => {
 
     expect(pending).toEqual([
       {
+        resourceType: 'trip',
         id: OPERATION,
         memberId: MEMBER_A,
         householdId: HOUSEHOLD_A,
